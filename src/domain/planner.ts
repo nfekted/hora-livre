@@ -1,0 +1,368 @@
+import { addDays, diffDays, endOfWeek, startOfWeek, weekday } from './dates';
+import type { ISODate, LogEntry, Task } from './types';
+
+/*
+ * O plano de um dia é calculado a partir do estado no INÍCIO desse dia
+ * (registros de dias anteriores). Assim, registrar tempo hoje não muda as
+ * fatias de hoje: só mostra o progresso. O que muda o plano na hora é editar
+ * uma tarefa, concluir uma tarefa ou mudar a janela do dia.
+ *
+ * Ordem de reserva:
+ *  1. Obrigatórias: diárias, únicas do dia (ou atrasadas), com prazo
+ *     (restante ÷ dias que faltam) e semanais que não podem mais esperar.
+ *  2. Semanais que podem esperar, se couberem.
+ *  3. Contínuas dividem o que sobrou, proporcional a peso × quanto falta na
+ *     semana (quem está mais atrasado recebe mais), em blocos de 5 min,
+ *     respeitando a sessão mínima.
+ *
+ * Semanais e "com prazo" em blocos seguem a mesma regra (planBlocks): o tempo
+ * é feito em blocos inteiros, um por dia, e só vira obrigatório quando os
+ * blocos que faltam não cabem mais nos dias que restam.
+ *
+ * "Hoje não" (skipped): a tarefa sai do plano só deste dia e o tempo dela
+ * fica para as outras. Nos dias seguintes ela volta pelo que ainda falta.
+ */
+
+export type SliceReason = 'daily' | 'once' | 'deadline' | 'weekly' | 'ongoing' | 'interval';
+
+export interface Slice {
+  taskId: string;
+  reason: SliceReason;
+  /** Minutos reservados hoje. */
+  minutes: number;
+  /** Obrigatória: entra mesmo que estoure a janela. */
+  mandatory: boolean;
+  /** Prazo (ou dia marcado) já passou. */
+  overdue: boolean;
+  /** Quanto falta no período da tarefa, no início do dia. */
+  remaining: number;
+  /** Dias que faltam no período, contando hoje (0 se atrasada). */
+  daysLeft: number;
+}
+
+export interface Plan {
+  date: ISODate;
+  available: number;
+  slices: Slice[];
+  /** Soma das obrigatórias. */
+  mandatoryTotal: number;
+  /** Soma de todas as fatias. */
+  planned: number;
+  /** Tempo da janela que ficou sem nada. */
+  free: number;
+  /** Quanto as obrigatórias passam da janela. */
+  overflow: number;
+}
+
+export interface PlanInput {
+  date: ISODate;
+  available: number;
+  tasks: Task[];
+  logs: LogEntry[];
+  weekStartsOn?: 0 | 1;
+  /** Tarefas marcadas como "hoje não" neste dia. */
+  skipped?: ReadonlySet<string>;
+}
+
+export const STEP = 5;
+
+export interface BlockPlan {
+  /** Minutos para hoje. */
+  today: number;
+  mandatory: boolean;
+}
+
+/**
+ * Tempo em blocos inteiros de `block` minutos, no máximo um bloco por dia
+ * enquanto der. Se um bloco foi interrompido (fez 30 de 60), o pedaço que
+ * sobrou vira o próximo bloco. Vira obrigatório quando os blocos que faltam
+ * já não cabem um por dia nos dias que restam (contando hoje).
+ */
+export function planBlocks(remaining: number, block: number, daysLeft: number): BlockPlan {
+  const partial = remaining % block;
+  const blocksLeft = Math.ceil(remaining / block);
+  const forced = Math.max(0, blocksLeft - Math.max(0, daysLeft - 1));
+  if (forced === 0) return { today: partial || block, mandatory: false };
+  return { today: Math.min(remaining, (partial || block) + (forced - 1) * block), mandatory: true };
+}
+
+export function isActiveOn(task: Task, date: ISODate): boolean {
+  if (task.startDate > date) return false;
+  if (task.completedAt && task.completedAt <= date) return false;
+  if (isPausedOn(task, date)) return false;
+  return true;
+}
+
+export function isPausedOn(task: Task, date: ISODate): boolean {
+  if (!task.pausedFrom || task.pausedFrom > date) return false;
+  return !task.pausedUntil || date < task.pausedUntil;
+}
+
+/** Dias de `from` a `to` (inclusive) cujo dia da semana está em `allowed`. */
+export function countAllowedDays(from: ISODate, to: ISODate, allowed: readonly number[]): number {
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (allowed.includes(weekday(d))) n++;
+  return n;
+}
+
+/** Período atual de uma tarefa "a cada N dias": [start, end], contados a partir de startDate. */
+export function intervalPeriod(task: Task, date: ISODate): { start: ISODate; end: ISODate } {
+  const n = Math.max(1, task.everyDays ?? 1);
+  const k = Math.floor(diffDays(task.startDate, date) / n);
+  const start = addDays(task.startDate, k * n);
+  return { start, end: addDays(start, n - 1) };
+}
+
+/** Soma dos registros de uma tarefa com data em [from, toExclusive). from null = desde sempre. */
+export function loggedBetween(
+  logs: LogEntry[],
+  taskId: string,
+  from: ISODate | null,
+  toExclusive: ISODate,
+): number {
+  let sum = 0;
+  for (const l of logs) {
+    if (l.taskId !== taskId) continue;
+    if (from !== null && l.date < from) continue;
+    if (l.date >= toExclusive) continue;
+    sum += l.minutes;
+  }
+  return sum;
+}
+
+export function buildPlan({ date, available, tasks, logs, weekStartsOn = 1, skipped }: PlanInput): Plan {
+  const weekStart = startOfWeek(date, weekStartsOn);
+  const daysLeftInWeek = diffDays(date, endOfWeek(date, weekStartsOn)) + 1;
+
+  const mandatory: Slice[] = [];
+  const optional: Slice[] = [];
+  const ongoing: Claim[] = [];
+  const ongoingInfo = new Map<string, number>();
+
+  for (const task of tasks) {
+    if (!isActiveOn(task, date)) continue;
+    if (skipped?.has(task.id)) continue;
+
+    switch (task.kind) {
+      case 'daily': {
+        if (task.minutes > 0) {
+          mandatory.push(slice(task, 'daily', task.minutes, true, false, task.minutes, 1));
+        }
+        break;
+      }
+
+      case 'once': {
+        if (!task.dueDate || task.dueDate > date) break;
+        const remaining = task.minutes - loggedBetween(logs, task.id, null, date);
+        if (remaining <= 0) break;
+        const overdue = task.dueDate < date;
+        mandatory.push(slice(task, 'once', remaining, true, overdue, remaining, overdue ? 0 : 1));
+        break;
+      }
+
+      case 'deadline': {
+        if (!task.dueDate) break;
+        const allowed = task.allowedDays?.length ? task.allowedDays : null;
+        if (allowed && !allowed.includes(weekday(date))) break;
+        const remaining = task.minutes - loggedBetween(logs, task.id, null, date);
+        if (remaining <= 0) break;
+        if (date > task.dueDate) {
+          mandatory.push(slice(task, 'deadline', remaining, true, true, remaining, 0));
+        } else {
+          const daysLeft = allowed ? countAllowedDays(date, task.dueDate, allowed) : diffDays(date, task.dueDate) + 1;
+          const block = task.blockMinutes ?? 0;
+          if (block > 0) {
+            const p = planBlocks(remaining, block, daysLeft);
+            (p.mandatory ? mandatory : optional).push(
+              slice(task, 'deadline', p.today, p.mandatory, false, remaining, daysLeft),
+            );
+          } else {
+            const today = Math.ceil(remaining / daysLeft);
+            mandatory.push(slice(task, 'deadline', today, true, false, remaining, daysLeft));
+          }
+        }
+        break;
+      }
+
+      case 'weekly': {
+        const perSession = task.minutes;
+        if (perSession <= 0) break;
+        const total = perSession * Math.max(1, task.timesPerWeek ?? 1);
+        const remaining = total - loggedBetween(logs, task.id, weekStart, date);
+        if (remaining <= 0) break;
+        const p = planBlocks(remaining, perSession, daysLeftInWeek);
+        (p.mandatory ? mandatory : optional).push(
+          slice(task, 'weekly', p.today, p.mandatory, false, remaining, daysLeftInWeek),
+        );
+        break;
+      }
+
+      case 'interval': {
+        if (task.minutes <= 0) break;
+        const period = intervalPeriod(task, date);
+        const remaining = task.minutes - loggedBetween(logs, task.id, period.start, date);
+        if (remaining <= 0) break;
+        const daysLeft = diffDays(date, period.end) + 1;
+        const p = planBlocks(remaining, task.minutes, daysLeft);
+        (p.mandatory ? mandatory : optional).push(
+          slice(task, 'interval', p.today, p.mandatory, false, remaining, daysLeft),
+        );
+        break;
+      }
+
+      case 'ongoing': {
+        const remaining = task.minutes - loggedBetween(logs, task.id, weekStart, date);
+        if (remaining <= 0) break;
+        ongoing.push({
+          id: task.id,
+          weight: Math.max(1, task.weight ?? 2),
+          remaining,
+          minSession: Math.max(0, task.minSession ?? 0),
+          maxPerDay: task.maxPerDay && task.maxPerDay > 0 ? task.maxPerDay : undefined,
+        });
+        ongoingInfo.set(task.id, remaining);
+        break;
+      }
+    }
+  }
+
+  const mandatoryTotal = sum(mandatory);
+  let left = Math.max(0, available - mandatoryTotal);
+
+  // Blocos que podem esperar (semanais e prazos em blocos): entram se couberem,
+  // os com menos dias de folga primeiro, depois os com mais trabalho pendente.
+  const blocksToday: Slice[] = [];
+  optional.sort((a, b) => a.daysLeft - b.daysLeft || b.remaining - a.remaining);
+  for (const s of optional) {
+    if (s.minutes <= left) {
+      blocksToday.push(s);
+      left -= s.minutes;
+    }
+  }
+
+  const ongoingSlices: Slice[] = [];
+  for (const [taskId, minutes] of distribute(left, ongoing)) {
+    ongoingSlices.push({
+      taskId,
+      reason: 'ongoing',
+      minutes,
+      mandatory: false,
+      overdue: false,
+      remaining: ongoingInfo.get(taskId) ?? minutes,
+      daysLeft: daysLeftInWeek,
+    });
+  }
+
+  const slices = [...mandatory, ...blocksToday, ...ongoingSlices];
+  const planned = sum(slices);
+
+  return {
+    date,
+    available,
+    slices,
+    mandatoryTotal,
+    planned,
+    free: Math.max(0, available - planned),
+    overflow: Math.max(0, mandatoryTotal - available),
+  };
+}
+
+function slice(
+  task: Task,
+  reason: SliceReason,
+  minutes: number,
+  mandatory: boolean,
+  overdue: boolean,
+  remaining: number,
+  daysLeft: number,
+): Slice {
+  return { taskId: task.id, reason, minutes, mandatory, overdue, remaining, daysLeft };
+}
+
+const sum = (slices: Slice[]) => slices.reduce((acc, s) => acc + s.minutes, 0);
+
+export interface Claim {
+  id: string;
+  weight: number;
+  remaining: number;
+  minSession: number;
+  /** Teto do dia. Ausente = sem teto. */
+  maxPerDay?: number;
+}
+
+/**
+ * Divide `minutes` entre as contínuas, em blocos de STEP, proporcional a
+ * peso × quanto falta. Ninguém recebe mais do que falta nem mais que o teto
+ * do dia (o que passa do teto vai para as outras). Se alguém receberia
+ * menos que a sessão mínima, sai da divisão (o de menor pontuação primeiro)
+ * e o tempo dele vai para os outros.
+ */
+export function distribute(minutes: number, claims: Claim[]): Map<string, number> {
+  const units = Math.floor(minutes / STEP);
+  let pool = claims.filter((c) => c.remaining > 0 && c.weight > 0);
+
+  while (pool.length > 0 && units > 0) {
+    const scores = pool.map((c) => c.weight * c.remaining);
+    const limit = (c: Claim) => Math.min(c.remaining, c.maxPerDay ?? Infinity);
+    const caps = pool.map((c) =>
+      c.maxPerDay === undefined ? Math.ceil(c.remaining / STEP) : Math.floor(limit(c) / STEP) || Math.ceil(limit(c) / STEP),
+    );
+    const alloc = waterFill(units, scores, caps);
+
+    let drop = -1;
+    pool.forEach((c, i) => {
+      const got = Math.min(alloc[i] * STEP, limit(c));
+      const needed = Math.min(c.minSession, c.remaining);
+      if (got < needed && (drop < 0 || scores[i] < scores[drop])) drop = i;
+    });
+
+    if (drop < 0) {
+      const result = new Map<string, number>();
+      pool.forEach((c, i) => {
+        const got = Math.min(alloc[i] * STEP, limit(c));
+        if (got > 0) result.set(c.id, got);
+      });
+      return result;
+    }
+    pool = pool.filter((_, i) => i !== drop);
+  }
+
+  return new Map();
+}
+
+/** Divisão proporcional com teto por item; arredonda pelo maior resto. */
+function waterFill(units: number, scores: number[], caps: number[]): number[] {
+  const n = scores.length;
+  const real = new Array<number>(n).fill(0);
+  let open = scores.map((_, i) => i).filter((i) => caps[i] > 0 && scores[i] > 0);
+  let rest = units;
+
+  while (open.length > 0 && rest > 1e-9) {
+    const total = open.reduce((acc, i) => acc + scores[i], 0);
+    const saturated = open.filter((i) => (rest * scores[i]) / total >= caps[i]);
+    if (saturated.length === 0) {
+      for (const i of open) real[i] = (rest * scores[i]) / total;
+      rest = 0;
+      break;
+    }
+    for (const i of saturated) {
+      real[i] = caps[i];
+      rest -= caps[i];
+    }
+    open = open.filter((i) => !saturated.includes(i));
+  }
+
+  const result = real.map(Math.floor);
+  let leftover = Math.round(real.reduce((a, b) => a + b, 0)) - result.reduce((a, b) => a + b, 0);
+  const byFraction = real
+    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (const { i } of byFraction) {
+    if (leftover <= 0) break;
+    if (result[i] < caps[i]) {
+      result[i] += 1;
+      leftover -= 1;
+    }
+  }
+  return result;
+}
