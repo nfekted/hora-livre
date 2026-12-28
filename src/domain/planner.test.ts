@@ -323,3 +323,44 @@ describe('janela', () => {
     expect(buildPlan({ date: MON, available: 60, tasks: [future], logs: [] }).slices).toHaveLength(0);
   });
 });
+
+describe('semanais que contam entregas', () => {
+  const posts = task({ kind: 'weekly', minutes: 10, timesPerWeek: 7, countDeliveries: true, startDate: MON });
+  const delivery = (date: string, minutes: number, measured = true, at = `${date}-${minutes}`): LogEntry => ({
+    id: at,
+    taskId: posts.id,
+    date,
+    minutes,
+    at,
+    delivery: true,
+    measured,
+  });
+  const sliceOn = (date: string, logs: LogEntry[]) =>
+    buildPlan({ date, available: 180, tasks: [posts], logs }).slices.find((s) => s.taskId === posts.id);
+
+  it('usa a estimativa inicial enquanto não há medidas', () => {
+    expect(sliceOn(MON, [])?.delivery).toEqual({ units: 1, estimate: 10, total: 7 });
+  });
+
+  it('ajusta pela média, inclusive com a entrega de hoje', () => {
+    expect(sliceOn(MON, [delivery(MON, 5)])?.minutes).toBe(5);
+    expect(sliceOn(WED, [delivery(MON, 5), delivery(WED, 10)])?.delivery?.estimate).toBe(8);
+  });
+
+  it('considera só as últimas 7 medidas', () => {
+    const logs = [delivery(MON, 100, true, '0'), ...[1, 2, 3, 4, 5, 6, 7].map((n) => delivery(MON, 10, true, `${n}`))];
+    expect(sliceOn(MON, logs)?.delivery?.estimate).toBe(10);
+  });
+
+  it('conta a entrega não medida sem usá-la na média', () => {
+    const logs = [delivery(MON, 5), delivery(MON, 10, false)];
+    const s = sliceOn(SUN, logs);
+    expect(s?.delivery).toEqual({ units: 5, estimate: 5, total: 7 });
+    expect(s?.minutes).toBe(25);
+  });
+
+  it('sai do plano quando a meta é cumprida ou passada', () => {
+    const logs = Array.from({ length: 10 }, (_, i) => delivery(MON, 10, true, `${i}`));
+    expect(sliceOn(WED, logs)).toBeUndefined();
+  });
+});

@@ -38,6 +38,15 @@ export interface Slice {
   remaining: number;
   /** Dias que faltam no período, contando hoje (0 se atrasada). */
   daysLeft: number;
+  /** Só nas tarefas que contam entregas. */
+  delivery?: {
+    /** Entregas reservadas para hoje. */
+    units: number;
+    /** Minutos estimados de cada uma. */
+    estimate: number;
+    /** Meta da semana. */
+    total: number;
+  };
 }
 
 export interface Plan {
@@ -84,6 +93,29 @@ export function planBlocks(remaining: number, block: number, daysLeft: number): 
   const forced = Math.max(0, blocksLeft - Math.max(0, daysLeft - 1));
   if (forced === 0) return { today: partial || block, mandatory: false };
   return { today: Math.min(remaining, (partial || block) + (forced - 1) * block), mandatory: true };
+}
+
+export const countsDeliveries = (task: Task) => task.kind === 'weekly' && !!task.countDeliveries;
+
+/** Quantas entregas medidas entram na média. */
+const AVERAGE_OF = 7;
+
+/**
+ * Tempo estimado de uma entrega: média das últimas medidas até `date`
+ * (inclusive: a de hoje já ajusta as que faltam). Sem medidas, o tempo da tarefa.
+ */
+export function estimateDelivery(task: Task, logs: LogEntry[], date: ISODate): number {
+  const last = logs
+    .filter((l) => l.taskId === task.id && l.delivery && l.measured && l.date <= date)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at))
+    .slice(-AVERAGE_OF);
+  if (last.length === 0) return task.minutes;
+  return Math.max(1, Math.round(last.reduce((acc, l) => acc + l.minutes, 0) / last.length));
+}
+
+/** Entregas de uma tarefa com data em [from, toExclusive). */
+export function deliveriesBetween(logs: LogEntry[], taskId: string, from: ISODate, toExclusive: ISODate): number {
+  return logs.filter((l) => l.taskId === taskId && l.delivery && l.date >= from && l.date < toExclusive).length;
 }
 
 export function isActiveOn(task: Task, date: ISODate): boolean {
@@ -187,6 +219,18 @@ export function buildPlan({ date, available, tasks, logs, weekStartsOn = 1, skip
       case 'weekly': {
         const perSession = task.minutes;
         if (perSession <= 0) break;
+        if (countsDeliveries(task)) {
+          const goal = Math.max(1, task.timesPerWeek ?? 1);
+          const missing = goal - deliveriesBetween(logs, task.id, weekStart, date);
+          if (missing <= 0) break;
+          // Mesma regra dos blocos, contando entregas: uma por dia enquanto der.
+          const p = planBlocks(missing, 1, daysLeftInWeek);
+          const estimate = estimateDelivery(task, logs, date);
+          const s = slice(task, 'weekly', p.today * estimate, p.mandatory, false, missing * estimate, daysLeftInWeek);
+          s.delivery = { units: p.today, estimate, total: goal };
+          (p.mandatory ? mandatory : optional).push(s);
+          break;
+        }
         const total = perSession * Math.max(1, task.timesPerWeek ?? 1);
         const remaining = total - loggedBetween(logs, task.id, weekStart, date);
         if (remaining <= 0) break;

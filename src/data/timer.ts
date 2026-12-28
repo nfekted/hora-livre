@@ -16,6 +16,10 @@ export interface TimerState {
   accumulatedMs: number;
   /** Parado: o cronômetro terminou e espera você decidir o que fazer. */
   stopped: boolean;
+  /** Tempo que dispara o alarme (min). Ausente = tarefa sem tempo definido. */
+  targetMinutes?: number;
+  /** Alarme ligado. Começa desligado. */
+  sound?: boolean;
   registered?: boolean;
   applied?: boolean;
 }
@@ -66,8 +70,13 @@ export function elapsedMinutes(t: TimerState): number {
   return Math.max(1, Math.round(elapsedMs(t) / 60_000));
 }
 
-export function startTimer(taskId: string, date: ISODate) {
-  write({ taskId, date, startedAt: Date.now(), accumulatedMs: 0, stopped: false });
+export function startTimer(taskId: string, date: ISODate, targetMinutes?: number) {
+  write({ taskId, date, targetMinutes, startedAt: Date.now(), accumulatedMs: 0, stopped: false });
+}
+
+export function toggleSound() {
+  if (!cache) return;
+  write({ ...cache, sound: !cache.sound });
 }
 
 export function pauseTimer() {

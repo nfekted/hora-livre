@@ -38,7 +38,7 @@ Opções extras: **máximo por dia** nas contínuas; **dias da semana** e **tama
 
 ## Cronômetro
 
-Liga numa fatia, ou em "Quer medir uma tarefa?" para qualquer tarefa. Fica salvo no `localStorage`, então continua contando se a página recarregar. Ao parar: registra o tempo e, se quiser, usa o valor medido como o tempo da tarefa (ou como tamanho do bloco, nas tarefas com prazo em blocos).
+Liga numa fatia, ou em "Quer medir uma tarefa?" para qualquer tarefa. Fica salvo no `localStorage`, então continua contando se a página recarregar. O ícone de som (desligado por padrão) toca um alarme em loop ao atingir o tempo da fatia, até você desligar, pausar ou parar; a aba precisa estar aberta. Ao parar: registra o tempo e, se quiser, usa o valor medido como o tempo da tarefa (ou como tamanho do bloco, nas tarefas com prazo em blocos).
 
 ## Como o plano é calculado
 
@@ -51,6 +51,8 @@ Tudo está em `src/domain/planner.ts`, sem dependência de interface ou banco, c
 Se as obrigatórias passam do horário, o app avisa quanto passou.
 
 **Blocos** (`planBlocks`): semanais e prazos com tamanho de bloco não se dividem por dia. Se um bloco é interrompido (fez 30 de 60), o pedaço que sobrou vira o próximo bloco, em outro dia.
+
+**Contar por entregas** (opção das semanais): conta quantidade em vez de minutos; passar da meta mantém a semana cumprida. O tempo de cada entrega é a média das últimas 7 medidas (cronômetro ou valor informado); confirmar a estimativa sem alterar não entra na média.
 
 **Hoje não:** tira a tarefa do plano só daquele dia. Diárias e contínuas liberam o tempo; semanais, prazos e únicas voltam pelo que falta nos dias seguintes.
 

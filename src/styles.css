@@ -1363,3 +1363,19 @@ legend {
     animation: none !important;
   }
 }
+
+.check-line {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.check-line input {
+  width: auto;
+  margin-top: 0.2rem;
+}
+
+.check-line .help {
+  display: block;
+}

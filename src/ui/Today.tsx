@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, CalendarArrowRight, Check, ChevronLeft, ChevronRight, Flag, Timer, Undo2 } from 'lucide-react';
 import type { AppData } from '../data/useAppData';
-import { buildPlan, isActiveOn, type Slice } from '../domain/planner';
+import { buildPlan, countsDeliveries, estimateDelivery, isActiveOn, type Slice } from '../domain/planner';
 import {
   addDays,
   endOfWeek,
@@ -12,8 +12,8 @@ import {
   windowMinutes,
   WEEKDAY_NAMES,
 } from '../domain/dates';
-import type { Group, Task } from '../domain/types';
-import { addLog, clearDayWindow, completeTask, setDayWindow, setTaskNote, skipDay, undoDay, unskipDay } from '../data/actions';
+import type { Group, LogEntry, Task } from '../domain/types';
+import { addDelivery, addLog, clearDayWindow, completeTask, setDayWindow, setTaskNote, skipDay, undoDay, unskipDay } from '../data/actions';
 import { startTimer, useTimer } from '../data/timer';
 import { catStyle, explainSlice } from './labels';
 import { Groove } from './Groove';
@@ -57,8 +57,19 @@ export function Today({ data, onOpenActivities }: Props) {
     return m;
   }, [data.logs, date]);
 
+  // Quanto de cada fatia já foi feito. Nas entregas conta a quantidade, não os minutos gastos.
+  const progress = useMemo(() => {
+    const m = new Map(loggedToday);
+    for (const s of plan.slices) {
+      if (!s.delivery) continue;
+      const count = data.logs.filter((l) => l.taskId === s.taskId && l.delivery && l.date === date).length;
+      m.set(s.taskId, Math.min(count, s.delivery.units) * s.delivery.estimate);
+    }
+    return m;
+  }, [loggedToday, plan.slices, data.logs, date]);
+
   const ordered = useMemo(() => {
-    const isDone = (s: Slice) => (loggedToday.get(s.taskId) ?? 0) >= s.minutes;
+    const isDone = (s: Slice) => (progress.get(s.taskId) ?? 0) >= s.minutes;
     const key = (s: Slice) => {
       const t = tasks.get(s.taskId);
       return `${groups.get(t?.groupId ?? '')?.name ?? ''} ${t?.title ?? ''}`;
@@ -66,7 +77,7 @@ export function Today({ data, onOpenActivities }: Props) {
     return [...plan.slices].sort(
       (a, b) => Number(isDone(a)) - Number(isDone(b)) || key(a).localeCompare(key(b), 'pt-BR'),
     );
-  }, [plan.slices, loggedToday, tasks, groups]);
+  }, [plan.slices, progress, tasks, groups]);
 
   const inPlan = new Set(plan.slices.map((s) => s.taskId));
   const offPlan = [...loggedToday.entries()].filter(([id]) => !inPlan.has(id) && tasks.has(id));
@@ -131,7 +142,7 @@ export function Today({ data, onOpenActivities }: Props) {
           </p>
         </div>
 
-        <Groove plan={plan} tasks={tasks} groups={groups} loggedToday={loggedToday} />
+        <Groove plan={plan} tasks={tasks} groups={groups} loggedToday={progress} />
 
         <div className="window-foot">
           <span className="muted">
@@ -196,7 +207,9 @@ export function Today({ data, onOpenActivities }: Props) {
                     slice={s}
                     task={task}
                     group={group}
-                    done={loggedToday.get(s.taskId) ?? 0}
+                    done={progress.get(s.taskId) ?? 0}
+                    spent={loggedToday.get(s.taskId) ?? 0}
+                    logs={data.logs}
                     date={date}
                   />
                 );
@@ -251,7 +264,7 @@ export function Today({ data, onOpenActivities }: Props) {
         </section>
       )}
 
-      {loggableTasks.length > 0 && <ExtraLog tasks={loggableTasks} groups={groups} date={date} />}
+      {loggableTasks.length > 0 && <ExtraLog tasks={loggableTasks} logs={data.logs} groups={groups} date={date} />}
     </div>
   );
 }
@@ -261,14 +274,21 @@ interface SliceCardProps {
   task: Task;
   group: Group;
   done: number;
+  /** Minutos registrados hoje. */
+  spent: number;
+  logs: LogEntry[];
   date: string;
 }
 
-function SliceCard({ slice, task, group, done, date }: SliceCardProps) {
+function SliceCard({ slice, task, group, done, spent, logs, date }: SliceCardProps) {
   const [amount, setAmount] = useState('');
   const timer = useTimer();
   const left = Math.max(0, slice.minutes - done);
   const finished = left === 0;
+  const delivery = slice.delivery;
+  // Número da próxima entrega na semana.
+  const delivered = delivery ? delivery.total - slice.remaining / delivery.estimate : 0;
+  const todayCount = delivery ? logs.filter((l) => l.taskId === task.id && l.delivery && l.date === date).length : 0;
   const canComplete = task.kind === 'deadline' || task.kind === 'once' || task.kind === 'ongoing';
 
   const register = () => {
@@ -287,25 +307,34 @@ function SliceCard({ slice, task, group, done, date }: SliceCardProps) {
           <h3 className="slice-title">{task.title}</h3>
           <p className="slice-meta">
             {group.name}. {explainSlice(slice, task)}.
+            {delivery && !finished && (
+              <>
+                {' '}
+                Entrega {delivered + todayCount + 1} de {delivery.total}, cerca de {formatDuration(delivery.estimate)}
+                {delivery.units > 1 ? ` cada (${delivery.units} hoje)` : ''}.
+              </>
+            )}
           </p>
           <NoteLine task={task} />
         </div>
         <div className="slice-time">
           <span className="num big">{formatDuration(slice.minutes)}</span>
-          {done > 0 && (
+          {(done > 0 || spent > 0) && (
             <span className="num muted small-text">
-              {finished ? `feito ${formatDuration(done)}` : `faltam ${formatDuration(left)}`}
+              {finished ? `feito ${formatDuration(spent)}` : `faltam ${formatDuration(left)}`}
             </span>
           )}
         </div>
       </div>
 
       <div className="slice-actions">
-        {!finished && (
+        {delivery && !finished && <DeliveryButton task={task} date={date} estimate={delivery.estimate} />}
+        {!delivery && !finished && (
           <button className="btn primary small" onClick={() => addLog(task.id, date, left)}>
             <Check size={16} /> Feito
           </button>
         )}
+        {!delivery && (
         <form
           className="inline-form"
           onSubmit={(e) => {
@@ -329,7 +358,8 @@ function SliceCard({ slice, task, group, done, date }: SliceCardProps) {
             Registrar
           </button>
         </form>
-        {done > 0 && (
+        )}
+        {spent > 0 && (
           <button className="btn ghost small" onClick={() => undoDay(task.id, date)}>
             <Undo2 size={16} /> Desfazer
           </button>
@@ -338,7 +368,7 @@ function SliceCard({ slice, task, group, done, date }: SliceCardProps) {
           <button
             className="btn ghost small"
             disabled={timer !== null}
-            onClick={() => startTimer(task.id, date)}
+            onClick={() => startTimer(task.id, date, delivery ? delivery.estimate : left)}
             title={timer ? 'Já há um cronômetro ligado' : 'Mede o tempo e registra quando parar'}
           >
             <Timer size={16} /> {timer?.taskId === task.id ? 'Cronometrando' : 'Cronômetro'}
@@ -368,6 +398,60 @@ function SliceCard({ slice, task, group, done, date }: SliceCardProps) {
         )}
       </div>
     </article>
+  );
+}
+
+/** "Entreguei": confirma o tempo. Só entra na média se a pessoa mexer no valor. */
+function DeliveryButton({ task, date, estimate }: { task: Task; date: string; estimate: number }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const value = typed ?? String(estimate);
+
+  if (!open) {
+    return (
+      <button className="btn primary small" onClick={() => setOpen(true)}>
+        <Check size={16} /> Entreguei
+      </button>
+    );
+  }
+
+  return (
+    <form
+      className="inline-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        await addDelivery(task.id, date, Number(value), typed !== null);
+        setTyped(null);
+        setOpen(false);
+      }}
+    >
+      <label className="sr-only" htmlFor={`delivery-${task.id}`}>
+        Quantos minutos levou
+      </label>
+      <input
+        id={`delivery-${task.id}`}
+        type="number"
+        min={1}
+        inputMode="numeric"
+        value={value}
+        autoFocus
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setTyped(e.target.value)}
+      />
+      <button className="btn primary small" type="submit" disabled={!(Number(value) > 0)}>
+        Confirmar
+      </button>
+      <button
+        className="btn ghost small"
+        type="button"
+        onClick={() => {
+          setTyped(null);
+          setOpen(false);
+        }}
+      >
+        Cancelar
+      </button>
+    </form>
   );
 }
 
@@ -451,10 +535,30 @@ function NoteLine({ task }: { task: Task }) {
   );
 }
 
-function ExtraLog({ tasks, groups, date }: { tasks: Task[]; groups: Map<string, Group>; date: string }) {
+/** Tempo da própria tarefa, para o alarme quando o cronômetro não parte de uma fatia. */
+function ownMinutes(task: Task | undefined, logs: LogEntry[], date: string): number | undefined {
+  if (!task || task.kind === 'ongoing') return undefined;
+  if (countsDeliveries(task)) return estimateDelivery(task, logs, date);
+  return task.kind === 'deadline' ? task.blockMinutes : task.minutes;
+}
+
+function ExtraLog({
+  tasks,
+  logs,
+  groups,
+  date,
+}: {
+  tasks: Task[];
+  logs: LogEntry[];
+  groups: Map<string, Group>;
+  date: string;
+}) {
+
   const [taskId, setTaskId] = useState('');
   const [amount, setAmount] = useState('');
   const timer = useTimer();
+  const selected = tasks.find((t) => t.id === taskId);
+  const delivers = !!selected && countsDeliveries(selected);
   const sorted = [...tasks].sort((a, b) =>
     `${groups.get(a.groupId)?.name} ${a.title}`.localeCompare(`${groups.get(b.groupId)?.name} ${b.title}`, 'pt-BR'),
   );
@@ -466,7 +570,8 @@ function ExtraLog({ tasks, groups, date }: { tasks: Task[]; groups: Map<string, 
         e.preventDefault();
         const n = Number(amount);
         if (taskId && n > 0) {
-          addLog(taskId, date, n);
+          if (delivers) addDelivery(taskId, date, n, true);
+          else addLog(taskId, date, n);
           setAmount('');
         }
       }}
@@ -490,13 +595,13 @@ function ExtraLog({ tasks, groups, date }: { tasks: Task[]; groups: Map<string, 
         </label>
         <div className="row-actions">
           <button className="btn ghost" type="submit" disabled={!taskId || !(Number(amount) > 0)}>
-            Registrar
+            {delivers ? 'Entreguei' : 'Registrar'}
           </button>
           <button
             className="btn ghost"
             type="button"
             disabled={!taskId || timer !== null}
-            onClick={() => startTimer(taskId, date)}
+            onClick={() => startTimer(taskId, date, ownMinutes(selected, logs, date))}
             title={timer ? 'Já há um cronômetro ligado' : 'Mede quanto tempo a tarefa leva'}
           >
             <Timer size={16} /> Cronometrar

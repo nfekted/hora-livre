@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Check, Pause, Play, Square, X } from 'lucide-react';
+import { Check, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react';
 import type { AppData } from '../data/useAppData';
 import type { Task } from '../domain/types';
 import { formatDuration } from '../domain/dates';
-import { addLog, updateTaskMinutes } from '../data/actions';
+import { addDelivery, addLog, updateTaskMinutes } from '../data/actions';
 import {
   clearTimer,
   elapsedMinutes,
@@ -12,12 +12,17 @@ import {
   pauseTimer,
   resumeTimer,
   stopTimer,
+  toggleSound,
   useTimer,
 } from '../data/timer';
+import { countsDeliveries } from '../domain/planner';
 import { catStyle } from './labels';
+import { useAlarm } from './useAlarm';
 
 /** Qual tempo da tarefa o cronômetro pode ajustar. */
 function adjustable(task: Task): { field: 'minutes' | 'blockMinutes'; label: string; current: number } | null {
+  // Quem conta entregas se ajusta sozinho pela média.
+  if (countsDeliveries(task)) return null;
   switch (task.kind) {
     case 'daily':
     case 'weekly':
@@ -54,6 +59,13 @@ export function TimerBar({ data }: { data: AppData }) {
     return () => clearInterval(id);
   }, [running]);
 
+  // Momento em que o alvo é atingido. Pausar, parar ou desligar o som silencia.
+  useAlarm(
+    timer?.sound && timer.targetMinutes && timer.startedAt !== null
+      ? timer.startedAt + timer.targetMinutes * 60_000 - timer.accumulatedMs
+      : null,
+  );
+
   if (!timer) return null;
   const task = data.tasks.find((t) => t.id === timer.taskId);
   if (!task) return null;
@@ -63,6 +75,7 @@ export function TimerBar({ data }: { data: AppData }) {
   if (timer.stopped) {
     const minutes = elapsedMinutes(timer);
     const adj = adjustable(task);
+    const delivers = countsDeliveries(task);
     return (
       <section className="raised timer-bar is-stopped" style={style} aria-label="Cronômetro">
         <span className="dot" />
@@ -78,11 +91,12 @@ export function TimerBar({ data }: { data: AppData }) {
             className="btn primary small"
             disabled={timer.registered}
             onClick={async () => {
-              await addLog(task.id, timer.date, minutes);
+              if (delivers) await addDelivery(task.id, timer.date, minutes, true);
+              else await addLog(task.id, timer.date, minutes);
               markTimer({ registered: true });
             }}
           >
-            <Check size={16} /> {timer.registered ? 'Registrado' : `Registrar ${formatDuration(minutes)}`}
+            <Check size={16} /> {timer.registered ? 'Registrado' : `${delivers ? 'Entreguei em' : 'Registrar'} ${formatDuration(minutes)}`}
           </button>
           {adj && adj.current !== minutes && (
             <button
@@ -109,7 +123,10 @@ export function TimerBar({ data }: { data: AppData }) {
       <span className={`dot ${running ? 'is-live' : ''}`} />
       <div className="grow">
         <p className="timer-title">{task.title}</p>
-        <p className="muted small-text">{running ? 'Cronômetro ligado' : 'Pausado'}</p>
+        <p className="muted small-text">
+          {running ? 'Cronômetro ligado' : 'Pausado'}
+          {timer.targetMinutes ? <> · alvo: {formatDuration(timer.targetMinutes)}</> : null}
+        </p>
       </div>
       <span className="timer-clock num" aria-live="off">
         {clock(elapsedMs(timer, now))}
@@ -124,6 +141,17 @@ export function TimerBar({ data }: { data: AppData }) {
             <Play size={16} />
           </button>
         )}
+        {timer.targetMinutes ? (
+          <button
+            className="icon-btn"
+            onClick={toggleSound}
+            aria-label="Alarme sonoro"
+            aria-pressed={!!timer.sound}
+            title={timer.sound ? 'Desligar o alarme' : 'Tocar um som ao atingir o tempo'}
+          >
+            {timer.sound ? <Volume2 size={16} /> : <VolumeX size={16} />}
+          </button>
+        ) : null}
         <button className="btn primary small" onClick={stopTimer}>
           <Square size={14} /> Parar
         </button>

@@ -30,6 +30,7 @@ export function TaskForm({ groupId, initial, onSave, onCancel }: Props) {
   const [kind, setKind] = useState<TaskKind>(initial?.kind ?? 'daily');
   const [minutes, setMinutes] = useState(String(initial?.minutes ?? ''));
   const [timesPerWeek, setTimesPerWeek] = useState(String(initial?.timesPerWeek ?? 1));
+  const [countDeliveries, setCountDeliveries] = useState(initial?.countDeliveries ?? false);
   const [everyDays, setEveryDays] = useState(String(initial?.everyDays ?? 3));
   const [startDate, setStartDate] = useState(initial?.startDate ?? today);
   const [dueDate, setDueDate] = useState(initial?.dueDate ?? addDays(today, 13));
@@ -76,6 +77,7 @@ export function TaskForm({ groupId, initial, onSave, onCancel }: Props) {
     };
     if (note.trim()) task.note = note.trim();
     if (kind === 'weekly') task.timesPerWeek = Math.max(1, Math.round(Number(timesPerWeek) || 1));
+    if (kind === 'weekly' && countDeliveries) task.countDeliveries = true;
     if (kind === 'interval') task.everyDays = everyNum;
     if (kind === 'deadline' || kind === 'once') task.dueDate = dueDate;
     if (kind === 'deadline' && blockNum > 0) task.blockMinutes = blockNum;
@@ -121,16 +123,28 @@ export function TaskForm({ groupId, initial, onSave, onCancel }: Props) {
           <p className="help">{KIND_HELP[kind]}</p>
         </fieldset>
 
+        {kind === 'weekly' && (
+          <label className="check-line span-2">
+            <input type="checkbox" checked={countDeliveries} onChange={(e) => setCountDeliveries(e.target.checked)} />
+            <span>
+              Contar por entregas
+              <span className="help">
+                Cada vez concluída conta como uma, e o tempo se ajusta pela média das últimas 7.
+              </span>
+            </span>
+          </label>
+        )}
+
         <label>
-          {MINUTES_LABEL[kind]}
+          {kind === 'weekly' && countDeliveries ? 'Estimativa inicial por entrega (min)' : MINUTES_LABEL[kind]}
           <input type="number" min={1} inputMode="numeric" value={minutes} onChange={(e) => setMinutes(e.target.value)} />
           {minutesNum >= 60 && <span className="help">{formatDuration(minutesNum)}</span>}
         </label>
 
         {kind === 'weekly' && (
           <label>
-            Vezes por semana
-            <input type="number" min={1} max={7} value={timesPerWeek} onChange={(e) => setTimesPerWeek(e.target.value)} />
+            {countDeliveries ? 'Entregas por semana' : 'Vezes por semana'}
+            <input type="number" min={1} max={countDeliveries ? undefined : 7} value={timesPerWeek} onChange={(e) => setTimesPerWeek(e.target.value)} />
           </label>
         )}
 

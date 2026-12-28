@@ -83,6 +83,7 @@ export function describeTask(t: Task): string {
       return `${d} por dia`;
     case 'weekly': {
       const n = Math.max(1, t.timesPerWeek ?? 1);
+      if (t.countDeliveries) return `${n} ${n === 1 ? 'entrega' : 'entregas'} por semana, estimativa inicial de ${d}`;
       return n === 1 ? `${d}, 1 vez por semana` : `${d}, ${n} vezes por semana`;
     }
     case 'deadline':

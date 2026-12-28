@@ -62,10 +62,19 @@ export function HelpView() {
         <h2>Ferramentas da tarefa</h2>
         <dl className="help-kinds">
           <div className="help-kind">
+            <dt>Contar por entregas</dt>
+            <dd className="muted">
+              Opção das semanais: cada vez concluída conta como uma, leve o tempo que levar. A estimativa passa a ser a
+              média das últimas 7 entregas medidas. Confirmar o tempo sugerido sem mudar conta a entrega, mas não entra
+              na média.
+            </dd>
+          </div>
+          <div className="help-kind">
             <dt>Cronômetro</dt>
             <dd className="muted">
               Ligue numa fatia ou em "Quer medir uma tarefa?". Ao parar, registre o tempo e, se quiser, use o que mediu
-              como o tempo da tarefa. Bom para descobrir quanto algo leva de verdade.
+              como o tempo da tarefa. Bom para descobrir quanto algo leva de verdade. Ligue o ícone de som para tocar um
+              alarme ao atingir o tempo (a aba do app precisa estar aberta).
             </dd>
           </div>
           <div className="help-kind">

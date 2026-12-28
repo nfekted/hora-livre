@@ -6,6 +6,13 @@ export async function addLog(taskId: string, date: ISODate, minutes: number) {
   await db.logs.add({ id: uid(), taskId, date, minutes: Math.round(minutes), at: new Date().toISOString() });
 }
 
+/** Uma entrega concluída. `measured`: o tempo entra na média. */
+export async function addDelivery(taskId: string, date: ISODate, minutes: number, measured: boolean) {
+  if (!(minutes > 0)) return;
+  const at = new Date().toISOString();
+  await db.logs.add({ id: uid(), taskId, date, minutes: Math.round(minutes), at, delivery: true, measured });
+}
+
 /** Apaga todos os registros de uma tarefa num dia. */
 export async function undoDay(taskId: string, date: ISODate) {
   await db.logs.where('taskId').equals(taskId).filter((l) => l.date === date).delete();

@@ -38,6 +38,11 @@ export interface Task {
   minutes: number;
   /** weekly: quantas vezes por semana (padrão 1). */
   timesPerWeek?: number;
+  /**
+   * weekly: conta entregas em vez de minutos. `minutes` é só a estimativa inicial;
+   * depois vale a média das últimas entregas medidas.
+   */
+  countDeliveries?: boolean;
   /** interval: a cada quantos dias. */
   everyDays?: number;
   /** A partir de quando a tarefa vale. */
@@ -77,6 +82,10 @@ export interface LogEntry {
   date: ISODate;
   minutes: number;
   at: string;
+  /** Vale como uma entrega concluída. */
+  delivery?: boolean;
+  /** O tempo foi medido ou informado: entra na média das entregas. */
+  measured?: boolean;
 }
 
 /** "HH:MM". Se end <= start, a janela passa da meia-noite. start == end significa sem tempo. */
