@@ -22,7 +22,7 @@ export function HelpView() {
             couberem.
           </li>
           <li>
-            <strong>Contínuas dividem o resto:</strong> quem está mais atrasado na meta da semana recebe mais.
+            <strong>Sobrando tempo, divide o resto:</strong> quem está mais atrasado na meta da semana recebe mais.
           </li>
         </ol>
         <p className="muted small-text">
@@ -50,7 +50,7 @@ export function HelpView() {
           tarefa e o tempo dela volta para as outras.
         </p>
         <p className="muted">
-          <strong>Hoje não</strong> tira a tarefa só deste dia. Diárias e contínuas liberam o tempo; semanais, prazos
+          <strong>Hoje não</strong> tira a tarefa só deste dia. Diárias e as de Sobrando tempo liberam o tempo; semanais, prazos
           e únicas voltam em outro dia. Dá para desfazer na seção Hoje não, abaixo das fatias.
         </p>
         <p className="muted small-text">
@@ -89,7 +89,7 @@ export function HelpView() {
           </div>
           <div className="help-kind">
             <dt>Máximo por dia</dt>
-            <dd className="muted">Nas contínuas: o que passar do limite vai para as outras tarefas.</dd>
+            <dd className="muted">Em Sobrando tempo: o que passar do limite vai para as outras tarefas.</dd>
           </div>
           <div className="help-kind">
             <dt>Dias do prazo</dt>

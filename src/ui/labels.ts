@@ -8,7 +8,7 @@ export const KIND_LABEL: Record<TaskKind, string> = {
   daily: 'Diária',
   weekly: 'Semanal',
   deadline: 'Com prazo',
-  ongoing: 'Contínua',
+  ongoing: 'Sobrando tempo',
   once: 'Única',
   interval: 'Periódica',
 };

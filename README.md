@@ -30,11 +30,11 @@ No IndexedDB do navegador (via [Dexie](https://dexie.org)). Ficam só naquele na
 | Diária | minutos por dia | Todo dia. Se não fizer, não acumula. |
 | Semanal | minutos por vez (e vezes por semana) | Entra quando sobra espaço; vira obrigatória quando não dá mais para esperar até domingo. |
 | Com prazo | total até uma data (e, opcional, o tamanho do bloco) | Sem bloco: o que falta ÷ dias que faltam, por igual. Com bloco: um bloco inteiro por dia, quando couber; vira obrigatória quando os blocos não cabem mais nos dias que restam. |
-| Contínua | meta por semana | Divide o tempo que sobra; quem está mais atrasado na semana recebe mais. |
+| Sobrando tempo | meta por semana | Divide o tempo que sobra; quem está mais atrasado na semana recebe mais. |
 | Única | duração num dia marcado | Entra no dia; se ficar para trás, continua até ser feita. |
 | Periódica | minutos por vez, a cada N dias | Uma vez por período (contado a partir de "Começa em"); entra quando couber e vira obrigatória no último dia do período. |
 
-Opções extras: **máximo por dia** nas contínuas; **dias da semana** e **tamanho do bloco** nas tarefas com prazo; **começa em** em todas (menos a única); **pausar** (em Atividades) e **onde parei** (nota que aparece na fatia).
+Opções extras: **máximo por dia** em Sobrando tempo; **dias da semana** e **tamanho do bloco** nas tarefas com prazo; **começa em** em todas (menos a única); **pausar** (em Atividades) e **onde parei** (nota que aparece na fatia).
 
 ## Cronômetro
 
@@ -46,7 +46,7 @@ Tudo está em `src/domain/planner.ts`, sem dependência de interface ou banco, c
 
 1. **Obrigatórias:** diárias, únicas do dia, com prazo e semanais que não podem mais esperar.
 2. **Blocos que podem esperar:** semanais, periódicas e prazos em blocos entram se couberem, quem tem menos dias de folga primeiro.
-3. **Contínuas:** dividem o resto proporcional a *prioridade × quanto falta da meta da semana*, em blocos de 5 min. Ninguém recebe mais do que falta nem mais que o máximo do dia, nem menos que a sessão mínima.
+3. **Sobrando tempo:** essas tarefas dividem o resto proporcional a *prioridade × quanto falta da meta da semana*, em blocos de 5 min. Ninguém recebe mais do que falta nem mais que o máximo do dia, nem menos que a sessão mínima.
 
 Se as obrigatórias passam do tempo livre, o app avisa quanto passou.
 
@@ -58,7 +58,7 @@ Se as obrigatórias passam do tempo livre, o app avisa quanto passou.
 
 **Contar por entregas** (opção das semanais): conta quantidade em vez de minutos; passar da meta mantém a semana cumprida. O tempo de cada entrega é a média das últimas 7 medidas (cronômetro ou valor informado); confirmar a estimativa sem alterar não entra na média.
 
-**Hoje não:** tira a tarefa do plano só daquele dia. Diárias e contínuas liberam o tempo; semanais, prazos e únicas voltam pelo que falta nos dias seguintes.
+**Hoje não:** tira a tarefa do plano só daquele dia. Diárias e as de Sobrando tempo liberam o tempo; semanais, prazos e únicas voltam pelo que falta nos dias seguintes.
 
 O plano de um dia usa o estado do **começo** daquele dia. Registrar tempo hoje mostra o progresso, mas não embaralha as fatias de hoje. Concluir uma tarefa, editar um tempo ou mudar as horas do dia recalcula na hora.
 
