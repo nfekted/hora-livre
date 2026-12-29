@@ -1,4 +1,4 @@
-import type { ISODate, TimeWindow } from './types';
+import type { ISODate } from './types';
 
 const DAY_MS = 86_400_000;
 
@@ -44,19 +44,6 @@ export function startOfWeek(iso: ISODate, weekStartsOn: 0 | 1 = 1): ISODate {
 
 export function endOfWeek(iso: ISODate, weekStartsOn: 0 | 1 = 1): ISODate {
   return addDays(startOfWeek(iso, weekStartsOn), 6);
-}
-
-function toMinutes(hhmm: string): number {
-  const [h, m] = hhmm.split(':').map(Number);
-  return (h || 0) * 60 + (m || 0);
-}
-
-/** Minutos de uma janela. 21:00–00:00 = 180; 22:00–02:00 = 240; igual = 0. */
-export function windowMinutes(w: TimeWindow): number {
-  const s = toMinutes(w.start);
-  const e = toMinutes(w.end);
-  if (s === e) return 0;
-  return e > s ? e - s : 24 * 60 - s + e;
 }
 
 /** 45 → "45 min"; 60 → "1h"; 90 → "1h30". */

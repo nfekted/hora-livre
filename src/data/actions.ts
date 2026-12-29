@@ -1,9 +1,17 @@
 import { db, uid } from './db';
-import type { Group, ISODate, Settings, Task, TimeWindow } from '../domain/types';
+import { adjustableTime } from '../domain/planner';
+import type { Group, ISODate, Settings, Task } from '../domain/types';
 
-export async function addLog(taskId: string, date: ISODate, minutes: number) {
+export async function addLog(taskId: string, date: ISODate, minutes: number, estimated = false) {
   if (!(minutes > 0)) return;
-  await db.logs.add({ id: uid(), taskId, date, minutes: Math.round(minutes), at: new Date().toISOString() });
+  const at = new Date().toISOString();
+  await db.logs.add({ id: uid(), taskId, date, minutes: Math.round(minutes), at, ...(estimated && { estimated }) });
+}
+
+/** Encerra a fatia do dia com o que já foi registrado. */
+export async function closeDay(taskId: string, date: ISODate, credit: number) {
+  const at = new Date().toISOString();
+  await db.logs.add({ id: uid(), taskId, date, minutes: 0, at, closed: true, credit });
 }
 
 /** Uma entrega concluída. `measured`: o tempo entra na média. */
@@ -66,6 +74,26 @@ export async function updateTaskMinutes(id: string, field: 'minutes' | 'blockMin
   await db.tasks.update(id, { [field]: Math.round(minutes) });
 }
 
+/**
+ * Resposta à sugestão de novo tempo. Aceitando ou não, a média recomeça daqui.
+ * Ao aceitar, a fatia já terminada de `date` é encerrada para não reabrir.
+ */
+export async function answerSuggestion(task: Task, date: ISODate, minutes?: number) {
+  const time = adjustableTime(task);
+  if (!time) return;
+  await db.transaction('rw', db.tasks, db.logs, async () => {
+    if (minutes) {
+      const today = await db.logs.where('taskId').equals(task.id).filter((l) => l.date === date).toArray();
+      const spent = today.reduce((acc, l) => acc + l.minutes, 0);
+      if (spent >= time.current && !today.some((l) => l.closed)) await closeDay(task.id, date, 0);
+    }
+    await db.tasks.update(task.id, {
+      suggestFrom: new Date().toISOString(),
+      ...(minutes && { [time.field]: minutes }),
+    });
+  });
+}
+
 export async function saveTask(task: Task) {
   await db.tasks.put(task);
 }
@@ -94,11 +122,11 @@ export async function deleteGroup(id: string) {
   });
 }
 
-export async function setDayWindow(date: ISODate, win: TimeWindow) {
-  await db.days.put({ date, ...win });
+export async function setDayMinutes(date: ISODate, minutes: number) {
+  await db.days.put({ date, minutes });
 }
 
-export async function clearDayWindow(date: ISODate) {
+export async function clearDayMinutes(date: ISODate) {
   await db.days.delete(date);
 }
 

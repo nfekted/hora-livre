@@ -3,8 +3,8 @@ import { Download, Upload } from 'lucide-react';
 import type { AppData } from '../data/useAppData';
 import { saveSettings } from '../data/actions';
 import { exportBackup, importBackup } from '../data/backup';
-import { formatDuration, todayISO, windowMinutes, WEEKDAY_NAMES } from '../domain/dates';
-import type { TimeWindow } from '../domain/types';
+import { formatDuration, todayISO, WEEKDAY_NAMES } from '../domain/dates';
+import { HoursInput } from './HoursInput';
 
 export function SettingsView({ data }: { data: AppData }) {
   const { settings } = data;
@@ -13,11 +13,11 @@ export function SettingsView({ data }: { data: AppData }) {
 
   // Mostra a semana a partir do dia em que ela começa.
   const order = Array.from({ length: 7 }, (_, i) => (i + settings.weekStartsOn) % 7);
-  const weekTotal = settings.weekWindows.reduce((acc, w) => acc + windowMinutes(w), 0);
+  const weekTotal = settings.weekMinutes.reduce((acc, m) => acc + m, 0);
 
-  const updateDay = (day: number, win: TimeWindow) => {
-    const weekWindows = settings.weekWindows.map((w, i) => (i === day ? win : w));
-    saveSettings({ ...settings, weekWindows });
+  const updateDay = (day: number, minutes: number) => {
+    const weekMinutes = settings.weekMinutes.map((m, i) => (i === day ? minutes : m));
+    saveSettings({ ...settings, weekMinutes });
   };
 
   const download = async () => {
@@ -44,36 +44,25 @@ export function SettingsView({ data }: { data: AppData }) {
   return (
     <div className="stack">
       <section className="raised settings-card">
-        <h2>Horário livre padrão</h2>
+        <h2>Horas livres por dia</h2>
         <p className="muted">
-          O tempo que normalmente sobra em cada dia. Na tela Hoje dá para mudar só um dia específico.
+          Quantas horas normalmente sobram em cada dia. Na tela Hoje dá para mudar só um dia específico.
         </p>
         <div className="week-grid">
-          {order.map((day) => {
-            const w = settings.weekWindows[day];
-            const mins = windowMinutes(w);
-            return (
-              <div key={day} className="week-row">
-                <span className="week-day">{WEEKDAY_NAMES[day]}</span>
-                <input
-                  type="time"
-                  aria-label={`${WEEKDAY_NAMES[day]}: início`}
-                  value={w.start}
-                  onChange={(e) => updateDay(day, { ...w, start: e.target.value || '00:00' })}
-                />
-                <span className="muted">às</span>
-                <input
-                  type="time"
-                  aria-label={`${WEEKDAY_NAMES[day]}: fim`}
-                  value={w.end}
-                  onChange={(e) => updateDay(day, { ...w, end: e.target.value || '00:00' })}
-                />
-                <span className="num muted week-total">{mins ? formatDuration(mins) : 'sem tempo'}</span>
-              </div>
-            );
-          })}
+          {order.map((day) => (
+            <label key={day} className="week-cell">
+              <abbr title={WEEKDAY_NAMES[day]}>{WEEKDAY_NAMES[day].slice(0, 3)}</abbr>
+              <HoursInput
+                label={`${WEEKDAY_NAMES[day]}: horas livres`}
+                minutes={settings.weekMinutes[day]}
+                onChange={(m) => updateDay(day, m)}
+              />
+            </label>
+          ))}
         </div>
-        <p className="muted small-text">Total na semana: {formatDuration(weekTotal)}. Para um dia sem tempo, use o mesmo horário no início e no fim.</p>
+        <p className="muted small-text">
+          Total na semana: {formatDuration(weekTotal)}. Use 1,5 para 1h30 e 0 para um dia sem tempo.
+        </p>
         <label className="inline-label">
           A semana começa
           <select

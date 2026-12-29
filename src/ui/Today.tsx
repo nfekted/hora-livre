@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Bookmark, CalendarArrowRight, Check, ChevronLeft, ChevronRight, Flag, Timer, Undo2 } from 'lucide-react';
 import type { AppData } from '../data/useAppData';
-import { buildPlan, countsDeliveries, estimateDelivery, isActiveOn, type Slice } from '../domain/planner';
+import { closingCredit, countsDeliveries, estimateDelivery, isActiveOn, suggestMinutes, type Slice } from '../domain/planner';
 import {
   addDays,
   endOfWeek,
@@ -9,14 +9,15 @@ import {
   formatLongDate,
   todayISO,
   weekday,
-  windowMinutes,
   WEEKDAY_NAMES,
 } from '../domain/dates';
 import type { Group, LogEntry, Task } from '../domain/types';
-import { addDelivery, addLog, clearDayWindow, completeTask, setDayWindow, setTaskNote, skipDay, undoDay, unskipDay } from '../data/actions';
+import { addDelivery, addLog, answerSuggestion, clearDayMinutes, closeDay, completeTask, setDayMinutes, setTaskNote, skipDay, undoDay, unskipDay } from '../data/actions';
+import { planFor } from '../data/planFor';
 import { startTimer, useTimer } from '../data/timer';
 import { catStyle, explainSlice } from './labels';
 import { Groove } from './Groove';
+import { HoursInput } from './HoursInput';
 
 interface Props {
   data: AppData;
@@ -28,26 +29,14 @@ export function Today({ data, onOpenActivities }: Props) {
   const [date, setDate] = useState(today);
 
   const override = data.days.find((d) => d.date === date);
-  const win = override ?? data.settings.weekWindows[weekday(date)];
-  const available = windowMinutes(win);
 
   const skipped = useMemo(
     () => new Set(data.skips.filter((s) => s.date === date).map((s) => s.taskId)),
     [data.skips, date],
   );
 
-  const plan = useMemo(
-    () =>
-      buildPlan({
-        date,
-        available,
-        tasks: data.tasks,
-        logs: data.logs,
-        weekStartsOn: data.settings.weekStartsOn,
-        skipped,
-      }),
-    [date, available, data.tasks, data.logs, data.settings.weekStartsOn, skipped],
-  );
+  const plan = useMemo(() => planFor(data, date), [data, date]);
+  const { available } = plan;
 
   const tasks = useMemo(() => new Map(data.tasks.map((t) => [t.id, t])), [data.tasks]);
   const groups = useMemo(() => new Map(data.groups.map((g) => [g.id, g])), [data.groups]);
@@ -57,6 +46,11 @@ export function Today({ data, onOpenActivities }: Props) {
     return m;
   }, [data.logs, date]);
 
+  const closed = useMemo(
+    () => new Set(data.logs.filter((l) => l.date === date && l.closed).map((l) => l.taskId)),
+    [data.logs, date],
+  );
+
   // Quanto de cada fatia já foi feito. Nas entregas conta a quantidade, não os minutos gastos.
   const progress = useMemo(() => {
     const m = new Map(loggedToday);
@@ -65,8 +59,27 @@ export function Today({ data, onOpenActivities }: Props) {
       const count = data.logs.filter((l) => l.taskId === s.taskId && l.delivery && l.date === date).length;
       m.set(s.taskId, Math.min(count, s.delivery.units) * s.delivery.estimate);
     }
+    for (const s of plan.slices) if (closed.has(s.taskId)) m.set(s.taskId, s.minutes);
     return m;
-  }, [loggedToday, plan.slices, data.logs, date]);
+  }, [loggedToday, plan.slices, data.logs, date, closed]);
+
+  // Tempo gasto no dia e, nas fatias terminadas, a diferença para o previsto.
+  const spentTotal = [...loggedToday.values()].reduce((a, m) => a + m, 0);
+  const expected = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const s of plan.slices) {
+      const task = tasks.get(s.taskId);
+      // Nas entregas, a estimativa de antes do dia: a de hoje já inclui o que foi medido hoje.
+      m.set(
+        s.taskId,
+        s.delivery && task ? s.delivery.units * estimateDelivery(task, data.logs, addDays(date, -1)) : s.minutes,
+      );
+    }
+    return m;
+  }, [plan.slices, tasks, data.logs, date]);
+  const balance = plan.slices
+    .filter((s) => (progress.get(s.taskId) ?? 0) >= s.minutes)
+    .reduce((acc, s) => acc + (loggedToday.get(s.taskId) ?? 0) - expected.get(s.taskId)!, 0);
 
   const ordered = useMemo(() => {
     const isDone = (s: Slice) => (progress.get(s.taskId) ?? 0) >= s.minutes;
@@ -121,41 +134,45 @@ export function Today({ data, onOpenActivities }: Props) {
         <div className="window-row">
           <div className="window-fields">
             <label>
-              Das
-              <input
-                type="time"
-                value={win.start}
-                onChange={(e) => setDayWindow(date, { ...win, start: e.target.value || '00:00' })}
-              />
-            </label>
-            <label>
-              às
-              <input
-                type="time"
-                value={win.end}
-                onChange={(e) => setDayWindow(date, { ...win, end: e.target.value || '00:00' })}
-              />
+              Horas livres
+              <HoursInput key={date} minutes={available} onChange={(m) => setDayMinutes(date, m)} />
             </label>
           </div>
-          <p className="window-total">
-            <strong>{formatDuration(available)}</strong> livres
-          </p>
+          <dl className="day-stats">
+            <div>
+              <dt>Livres</dt>
+              <dd className="num">{formatDuration(available)}</dd>
+            </div>
+            <div>
+              <dt>Atividades</dt>
+              <dd className="num">{formatDuration(plan.planned)}</dd>
+            </div>
+            <div className={toneOf(balance)}>
+              <dt>Feito</dt>
+              <dd className="num">{formatDuration(spentTotal)}</dd>
+              {balance !== 0 && (
+                <dd className="small-text">
+                  {formatDuration(Math.abs(balance))} {balance < 0 ? 'abaixo' : 'acima'} do previsto
+                </dd>
+              )}
+            </div>
+          </dl>
         </div>
 
         <Groove plan={plan} tasks={tasks} groups={groups} loggedToday={progress} />
 
         <div className="window-foot">
           <span className="muted">
-            {override ? 'Horário só deste dia' : `Horário padrão de ${WEEKDAY_NAMES[weekday(date)].toLowerCase()}`}
+            {override ? 'Tempo só deste dia' : `Tempo padrão de ${WEEKDAY_NAMES[weekday(date)].toLowerCase()}`}
           </span>
           <div className="row-actions">
             {override && (
-              <button className="btn ghost small" onClick={() => clearDayWindow(date)}>
+              <button className="btn ghost small" onClick={() => clearDayMinutes(date)}>
                 Usar o padrão
               </button>
             )}
             {available > 0 && (
-              <button className="btn ghost small" onClick={() => setDayWindow(date, { start: '00:00', end: '00:00' })}>
+              <button className="btn ghost small" onClick={() => setDayMinutes(date, 0)}>
                 Sem tempo neste dia
               </button>
             )}
@@ -165,13 +182,13 @@ export function Today({ data, onOpenActivities }: Props) {
         {plan.overflow > 0 ? (
           <p className="alert danger">
             Atividades somam {formatDuration(plan.mandatoryTotal)}, e passa {formatDuration(plan.overflow)} do
-            horário. Aumente o horário ou reduza o tempo de alguma tarefa.
+            tempo livre. Aumente as horas ou reduza o tempo de alguma tarefa.
           </p>
         ) : null}
       </section>
 
       {ordered.length === 0 && (
-        <p className="note">Nenhuma fatia para este dia. Tudo em dia, ou não há horário livre.</p>
+        <p className="note">Nenhuma fatia para este dia. Tudo em dia, ou não há tempo livre.</p>
       )}
 
       {[
@@ -209,6 +226,7 @@ export function Today({ data, onOpenActivities }: Props) {
                     group={group}
                     done={progress.get(s.taskId) ?? 0}
                     spent={loggedToday.get(s.taskId) ?? 0}
+                    expected={expected.get(s.taskId) ?? s.minutes}
                     logs={data.logs}
                     date={date}
                   />
@@ -276,11 +294,16 @@ interface SliceCardProps {
   done: number;
   /** Minutos registrados hoje. */
   spent: number;
+  /** Quanto a fatia deveria custar. */
+  expected: number;
   logs: LogEntry[];
   date: string;
 }
 
-function SliceCard({ slice, task, group, done, spent, logs, date }: SliceCardProps) {
+/** Gastar menos que o previsto é verde; mais, vermelho. */
+const toneOf = (balance: number) => (balance < 0 ? 'is-under' : balance > 0 ? 'is-over' : '');
+
+function SliceCard({ slice, task, group, done, spent, expected, logs, date }: SliceCardProps) {
   const [amount, setAmount] = useState('');
   const timer = useTimer();
   const left = Math.max(0, slice.minutes - done);
@@ -289,6 +312,7 @@ function SliceCard({ slice, task, group, done, spent, logs, date }: SliceCardPro
   // Número da próxima entrega na semana.
   const delivered = delivery ? delivery.total - slice.remaining / delivery.estimate : 0;
   const todayCount = delivery ? logs.filter((l) => l.taskId === task.id && l.delivery && l.date === date).length : 0;
+  const suggestion = date === todayISO() ? suggestMinutes(task, logs) : null;
   const canComplete = task.kind === 'deadline' || task.kind === 'once' || task.kind === 'ongoing';
 
   const register = () => {
@@ -320,17 +344,38 @@ function SliceCard({ slice, task, group, done, spent, logs, date }: SliceCardPro
         <div className="slice-time">
           <span className="num big">{formatDuration(slice.minutes)}</span>
           {(done > 0 || spent > 0) && (
-            <span className="num muted small-text">
+            <span className={`num small-text ${finished ? toneOf(spent - expected) || 'muted' : 'muted'}`}>
               {finished ? `feito ${formatDuration(spent)}` : `faltam ${formatDuration(left)}`}
             </span>
           )}
         </div>
       </div>
 
+      {suggestion && (
+        <div className="note suggestion">
+          <span className="grow">
+            Média das últimas {suggestion.times} vezes: <strong>{formatDuration(suggestion.average)}</strong>. Atualizar
+            o tempo da tarefa?
+          </span>
+          <button className="btn primary small" onClick={() => answerSuggestion(task, date, suggestion.average)}>
+            Atualizar
+          </button>
+          <button className="btn ghost small" onClick={() => answerSuggestion(task, date)}>
+            Manter
+          </button>
+        </div>
+      )}
+
       <div className="slice-actions">
         {delivery && !finished && <DeliveryButton task={task} date={date} estimate={delivery.estimate} />}
         {!delivery && !finished && (
-          <button className="btn primary small" onClick={() => addLog(task.id, date, left)}>
+          <button
+            className="btn primary small"
+            onClick={() =>
+              spent > 0 ? closeDay(task.id, date, closingCredit(task, left)) : addLog(task.id, date, left, true)
+            }
+            title={spent > 0 ? `Terminei: fica em ${formatDuration(spent)}` : `Registra ${formatDuration(left)}`}
+          >
             <Check size={16} /> Feito
           </button>
         )}

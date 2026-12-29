@@ -65,6 +65,8 @@ export interface Task {
   pausedFrom?: ISODate;
   /** ...até este dia (exclusivo: volta nele). Ausente = até retomar. */
   pausedUntil?: ISODate;
+  /** Só registros depois deste instante entram na sugestão de novo tempo. */
+  suggestFrom?: string;
   /** Dia em que foi concluída/encerrada. A partir desse dia sai do plano. */
   completedAt?: ISODate;
 }
@@ -86,16 +88,18 @@ export interface LogEntry {
   delivery?: boolean;
   /** O tempo foi medido ou informado: entra na média das entregas. */
   measured?: boolean;
+  /** "Feito": a fatia do dia foi encerrada com o tempo já registrado. */
+  closed?: boolean;
+  /** Tempo previsto lançado pelo "Feito", sem medição: fora da média. */
+  estimated?: boolean;
+  /** Minutos poupados ao encerrar antes: contam no progresso da tarefa, não no tempo gasto. */
+  credit?: number;
 }
 
-/** "HH:MM". Se end <= start, a janela passa da meia-noite. start == end significa sem tempo. */
-export interface TimeWindow {
-  start: string;
-  end: string;
-}
-
-export interface DayOverride extends TimeWindow {
+/** Tempo livre de um dia específico, no lugar do padrão da semana. */
+export interface DayOverride {
   date: ISODate;
+  minutes: number;
 }
 
 export interface Settings {
@@ -103,5 +107,5 @@ export interface Settings {
   /** 0 = domingo, 1 = segunda. */
   weekStartsOn: 0 | 1;
   /** Índice = dia da semana do JS (0 = domingo). */
-  weekWindows: TimeWindow[];
+  weekMinutes: number[];
 }

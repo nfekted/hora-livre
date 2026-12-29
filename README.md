@@ -2,7 +2,7 @@
 
 Divide o seu tempo livre do dia entre tudo o que você quer fazer, para que nada fique semanas parado.
 
-Você diz quanto tempo tem hoje (ex.: das 21h às 00h) e o que disputa esse tempo. O app devolve as fatias do dia: quanto tempo dar para cada coisa. Marcou como feito, editou um tempo ou concluiu algo antes? O plano se ajusta.
+Você diz quantas horas livres tem em cada dia (ex.: 3h na segunda) e o que disputa esse tempo. O app devolve as fatias do dia: quanto tempo dar para cada coisa. Marcou como feito, editou um tempo ou concluiu algo antes? O plano se ajusta.
 
 ## Rodar no computador
 
@@ -48,7 +48,11 @@ Tudo está em `src/domain/planner.ts`, sem dependência de interface ou banco, c
 2. **Blocos que podem esperar:** semanais, periódicas e prazos em blocos entram se couberem, quem tem menos dias de folga primeiro.
 3. **Contínuas:** dividem o resto proporcional a *prioridade × quanto falta da meta da semana*, em blocos de 5 min. Ninguém recebe mais do que falta nem mais que o máximo do dia, nem menos que a sessão mínima.
 
-Se as obrigatórias passam do horário, o app avisa quanto passou.
+Se as obrigatórias passam do tempo livre, o app avisa quanto passou.
+
+**Resumo do dia:** mostra o tempo livre, a soma das atividades e o que já foi gasto. Nas fatias terminadas, gastar menos que o previsto fica verde e mais, vermelho; o do dia é o saldo entre elas. **Feito** depois de registrar um tempo encerra a fatia com esse tempo; no cronômetro, **Registrar e concluir** faz os dois.
+
+**Sugestão de tempo:** com 3 ou mais vezes terminadas cuja média (das últimas 7) se afasta 20% do tempo da tarefa, a fatia pergunta se quer atualizar.
 
 **Blocos** (`planBlocks`): semanais e prazos com tamanho de bloco não se dividem por dia. Se um bloco é interrompido (fez 30 de 60), o pedaço que sobrou vira o próximo bloco, em outro dia.
 
@@ -56,7 +60,7 @@ Se as obrigatórias passam do horário, o app avisa quanto passou.
 
 **Hoje não:** tira a tarefa do plano só daquele dia. Diárias e contínuas liberam o tempo; semanais, prazos e únicas voltam pelo que falta nos dias seguintes.
 
-O plano de um dia usa o estado do **começo** daquele dia. Registrar tempo hoje mostra o progresso, mas não embaralha as fatias de hoje. Concluir uma tarefa, editar um tempo ou mudar o horário recalcula na hora.
+O plano de um dia usa o estado do **começo** daquele dia. Registrar tempo hoje mostra o progresso, mas não embaralha as fatias de hoje. Concluir uma tarefa, editar um tempo ou mudar as horas do dia recalcula na hora.
 
 ## Estrutura
 

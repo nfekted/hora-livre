@@ -71,6 +71,7 @@ export function TaskForm({ groupId, initial, onSave, onCancel }: Props) {
       kind,
       minutes: Math.round(minutesNum),
       startDate: kind === 'once' ? (initial?.startDate ?? today) : startDate,
+      ...(initial?.suggestFrom ? { suggestFrom: initial.suggestFrom } : {}),
       ...(initial?.completedAt ? { completedAt: initial.completedAt } : {}),
       ...(initial?.pausedFrom ? { pausedFrom: initial.pausedFrom } : {}),
       ...(initial?.pausedUntil ? { pausedUntil: initial.pausedUntil } : {}),

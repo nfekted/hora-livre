@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Pause, Play, Square, Volume2, VolumeX, X } from 'lucide-react';
 import type { AppData } from '../data/useAppData';
-import type { Task } from '../domain/types';
 import { formatDuration } from '../domain/dates';
-import { addDelivery, addLog, updateTaskMinutes } from '../data/actions';
+import { addDelivery, addLog, closeDay, updateTaskMinutes } from '../data/actions';
 import {
   clearTimer,
   elapsedMinutes,
@@ -15,28 +14,10 @@ import {
   toggleSound,
   useTimer,
 } from '../data/timer';
-import { countsDeliveries } from '../domain/planner';
+import { adjustableTime, closingCredit, countsDeliveries } from '../domain/planner';
+import { planFor } from '../data/planFor';
 import { catStyle } from './labels';
 import { useAlarm } from './useAlarm';
-
-/** Qual tempo da tarefa o cronômetro pode ajustar. */
-function adjustable(task: Task): { field: 'minutes' | 'blockMinutes'; label: string; current: number } | null {
-  // Quem conta entregas se ajusta sozinho pela média.
-  if (countsDeliveries(task)) return null;
-  switch (task.kind) {
-    case 'daily':
-    case 'weekly':
-    case 'interval':
-    case 'once':
-      return { field: 'minutes', label: 'como tempo da tarefa', current: task.minutes };
-    case 'deadline':
-      return task.blockMinutes
-        ? { field: 'blockMinutes', label: 'como tamanho do bloco', current: task.blockMinutes }
-        : null;
-    case 'ongoing':
-      return null;
-  }
-}
 
 function clock(ms: number): string {
   const total = Math.floor(ms / 1000);
@@ -74,8 +55,14 @@ export function TimerBar({ data }: { data: AppData }) {
 
   if (timer.stopped) {
     const minutes = elapsedMinutes(timer);
-    const adj = adjustable(task);
+    const adj = adjustableTime(task);
     const delivers = countsDeliveries(task);
+    // Quanto ainda falta na fatia se o medido for registrado: sobrando, dá para concluir já.
+    const slice = planFor(data, timer.date).slices.find((s) => s.taskId === task.id);
+    const logged = data.logs.filter((l) => l.taskId === task.id && l.date === timer.date);
+    const spent = logged.reduce((acc, l) => acc + l.minutes, 0) + (timer.registered ? 0 : minutes);
+    const left = slice ? slice.minutes - spent : 0;
+    const canClose = !delivers && left > 0 && !logged.some((l) => l.closed);
     return (
       <section className="raised timer-bar is-stopped" style={style} aria-label="Cronômetro">
         <span className="dot" />
@@ -98,6 +85,20 @@ export function TimerBar({ data }: { data: AppData }) {
           >
             <Check size={16} /> {timer.registered ? 'Registrado' : `${delivers ? 'Entreguei em' : 'Registrar'} ${formatDuration(minutes)}`}
           </button>
+          {canClose && (
+            <button
+              className="btn primary small"
+              onClick={async () => {
+                if (!timer.registered) {
+                  markTimer({ registered: true });
+                  await addLog(task.id, timer.date, minutes);
+                }
+                await closeDay(task.id, timer.date, closingCredit(task, left));
+              }}
+            >
+              <Check size={16} /> {timer.registered ? 'Concluir' : 'Registrar e concluir'}
+            </button>
+          )}
           {adj && adj.current !== minutes && (
             <button
               className="btn ghost small"
@@ -107,7 +108,9 @@ export function TimerBar({ data }: { data: AppData }) {
                 markTimer({ applied: true });
               }}
             >
-              {timer.applied ? 'Tempo ajustado' : `Usar ${formatDuration(minutes)} ${adj.label}`}
+              {timer.applied
+                ? 'Tempo ajustado'
+                : `Usar ${formatDuration(minutes)} como ${adj.field === 'blockMinutes' ? 'tamanho do bloco' : 'tempo da tarefa'}`}
             </button>
           )}
           <button className="icon-btn" onClick={clearTimer} aria-label="Fechar cronômetro" title="Fechar">

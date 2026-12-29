@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildPlan, distribute, planBlocks } from './planner';
-import { windowMinutes } from './dates';
+import { buildPlan, closingCredit, distribute, planBlocks, suggestMinutes } from './planner';
+import { migrateDay, migrateSettings } from './migrate';
 import type { LogEntry, Task } from './types';
 
 // Semana de referência: seg 2026-12-07 ... dom 2026-12-13.
@@ -20,12 +20,21 @@ function log(taskId: string, date: string, minutes: number): LogEntry {
 const minutesOf = (plan: ReturnType<typeof buildPlan>, id: string) =>
   plan.slices.find((s) => s.taskId === id)?.minutes ?? 0;
 
-describe('windowMinutes', () => {
-  it('conta janelas normais e que passam da meia-noite', () => {
-    expect(windowMinutes({ start: '21:00', end: '00:00' })).toBe(180);
-    expect(windowMinutes({ start: '08:00', end: '20:00' })).toBe(720);
-    expect(windowMinutes({ start: '22:00', end: '02:00' })).toBe(240);
-    expect(windowMinutes({ start: '00:00', end: '00:00' })).toBe(0);
+describe('migração dos intervalos para horas', () => {
+  it('converte janelas normais e que passam da meia-noite', () => {
+    const day = (start: string, end: string) => migrateDay({ date: MON, start, end }).minutes;
+    expect(day('21:00', '00:00')).toBe(180);
+    expect(day('08:00', '20:00')).toBe(720);
+    expect(day('22:00', '02:00')).toBe(240);
+    expect(day('00:00', '00:00')).toBe(0);
+  });
+
+  it('converte os ajustes e não mexe no que já está no formato novo', () => {
+    const old = { id: 'settings' as const, weekStartsOn: 1 as const, weekWindows: [{ start: '21:00', end: '00:00' }] };
+    const migrated = migrateSettings(old);
+    expect(migrated).toEqual({ id: 'settings', weekStartsOn: 1, weekMinutes: [180] });
+    expect(migrateSettings(migrated)).toEqual(migrated);
+    expect(migrateDay({ date: MON, minutes: 90 })).toEqual({ date: MON, minutes: 90 });
   });
 });
 
@@ -362,5 +371,42 @@ describe('semanais que contam entregas', () => {
   it('sai do plano quando a meta é cumprida ou passada', () => {
     const logs = Array.from({ length: 10 }, (_, i) => delivery(MON, 10, true, `${i}`));
     expect(sliceOn(WED, logs)).toBeUndefined();
+  });
+});
+
+describe('encerrar antes do previsto', () => {
+  it('cumpre a vez da semanal sem deixar o resto para outro dia', () => {
+    const weekly = task({ kind: 'weekly', minutes: 30, timesPerWeek: 2 });
+    const logs = [log(weekly.id, MON, 20), { ...log(weekly.id, MON, 0), credit: closingCredit(weekly, 10) }];
+    expect(minutesOf(buildPlan({ date: SUN, available: 180, tasks: [weekly], logs }), weekly.id)).toBe(30);
+  });
+
+  it('não credita onde a meta é o próprio tempo', () => {
+    expect(closingCredit(task({ kind: 'ongoing', minutes: 120 }), 10)).toBe(0);
+    expect(closingCredit(task({ kind: 'deadline', minutes: 600 }), 10)).toBe(0);
+    expect(closingCredit(task({ kind: 'deadline', minutes: 600, blockMinutes: 60 }), 10)).toBe(10);
+  });
+});
+
+describe('sugestão de novo tempo', () => {
+  const daily = task({ kind: 'daily', minutes: 10 });
+  const days = [MON, WED, SAT];
+
+  it('usa a média das vezes terminadas', () => {
+    const logs = days.map((d) => log(daily.id, d, 15));
+    expect(suggestMinutes(daily, logs)).toEqual({ average: 15, times: 3 });
+    expect(suggestMinutes(daily, logs.slice(1))).toBeNull();
+  });
+
+  it('conta o que foi encerrado abaixo do tempo, e ignora parciais e não medidos', () => {
+    const closed = days.flatMap((d) => [log(daily.id, d, 5), { ...log(daily.id, d, 0), closed: true }]);
+    expect(suggestMinutes(daily, closed)?.average).toBe(5);
+    expect(suggestMinutes(daily, days.map((d) => log(daily.id, d, 5)))).toBeNull();
+    expect(suggestMinutes(daily, days.map((d) => ({ ...log(daily.id, d, 15), estimated: true })))).toBeNull();
+  });
+
+  it('recomeça depois de respondida', () => {
+    const logs = days.map((d) => log(daily.id, d, 15));
+    expect(suggestMinutes({ ...daily, suggestFrom: SUN }, logs)).toBeNull();
   });
 });

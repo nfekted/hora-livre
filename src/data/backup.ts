@@ -1,4 +1,5 @@
 import { db } from './db';
+import { migrateDay, migrateSettings } from '../domain/migrate';
 import type { DayOverride, Group, LogEntry, Settings, Skip, Task } from '../domain/types';
 
 interface BackupFile {
@@ -63,8 +64,8 @@ export async function importBackup(text: string) {
     await db.groups.bulkAdd(d.groups);
     await db.tasks.bulkAdd(d.tasks);
     await db.logs.bulkAdd(d.logs);
-    await db.days.bulkAdd(d.days);
-    await db.settings.bulkAdd(d.settings);
+    await db.days.bulkAdd(d.days.map(migrateDay));
+    await db.settings.bulkAdd(d.settings.map(migrateSettings));
     await db.skips.bulkAdd(d.skips ?? []);
   });
 }

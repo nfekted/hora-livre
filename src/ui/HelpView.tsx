@@ -26,7 +26,7 @@ export function HelpView() {
           </li>
         </ol>
         <p className="muted small-text">
-          Se as obrigatórias passam do seu horário, a calha mostra uma linha rosa onde o tempo acaba.
+          Se as obrigatórias passam do seu tempo livre, a calha mostra uma linha rosa onde o tempo acaba.
         </p>
       </section>
 
@@ -46,7 +46,7 @@ export function HelpView() {
         <h2>Registrar o que fez</h2>
         <p className="muted">
           Marque uma fatia como feita ou registre só parte do tempo: fez 30 de 60, ficam 30. Se for uma tarefa em
-          blocos, os 30 que faltam viram um bloco de 30 em outro dia. Terminou algo com prazo antes da hora? Conclua a
+          blocos, os 30 que faltam viram um bloco de 30 em outro dia. Terminou gastando menos? Registre o tempo e aperte <strong>Feito</strong>: no resumo do dia, verde é abaixo do previsto e vermelho é acima. Terminou algo com prazo antes da hora? Conclua a
           tarefa e o tempo dela volta para as outras.
         </p>
         <p className="muted">

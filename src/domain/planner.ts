@@ -118,6 +118,44 @@ export function deliveriesBetween(logs: LogEntry[], taskId: string, from: ISODat
   return logs.filter((l) => l.taskId === taskId && l.delivery && l.date >= from && l.date < toExclusive).length;
 }
 
+/** O tempo "por vez" da tarefa, quando dá para ajustar pelo que se mediu. */
+export function adjustableTime(task: Task): { field: 'minutes' | 'blockMinutes'; current: number } | null {
+  // Quem conta entregas se ajusta sozinho pela média.
+  if (countsDeliveries(task) || task.kind === 'ongoing') return null;
+  if (task.kind !== 'deadline') return { field: 'minutes', current: task.minutes };
+  return task.blockMinutes ? { field: 'blockMinutes', current: task.blockMinutes } : null;
+}
+
+/** Quantas vezes feitas são precisas para sugerir um novo tempo. */
+const SUGGEST_AFTER = 3;
+
+/**
+ * Média das últimas vezes em que a tarefa foi terminada (um dia = uma vez),
+ * quando ela se afasta do tempo atual em 20% e pelo menos 2 min. Dias só com
+ * registro parcial ou sem medição não contam.
+ */
+export function suggestMinutes(task: Task, logs: LogEntry[]): { average: number; times: number } | null {
+  const time = adjustableTime(task);
+  if (!time || task.kind === 'once') return null;
+  const days = new Map<ISODate, { minutes: number; closed: boolean; measured: boolean }>();
+  for (const l of logs) {
+    if (l.taskId !== task.id || (task.suggestFrom && l.at <= task.suggestFrom)) continue;
+    const d = days.get(l.date) ?? { minutes: 0, closed: false, measured: false };
+    d.minutes += l.minutes;
+    d.closed ||= !!l.closed;
+    d.measured ||= l.minutes > 0 && !l.estimated;
+    days.set(l.date, d);
+  }
+  const last = [...days.entries()]
+    .filter(([, d]) => d.measured && (d.closed || d.minutes >= time.current))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-AVERAGE_OF);
+  if (last.length < SUGGEST_AFTER) return null;
+  const average = Math.round(last.reduce((acc, [, d]) => acc + d.minutes, 0) / last.length);
+  if (Math.abs(average - time.current) < Math.max(2, time.current * 0.2)) return null;
+  return { average, times: last.length };
+}
+
 export function isActiveOn(task: Task, date: ISODate): boolean {
   if (task.startDate > date) return false;
   if (task.completedAt && task.completedAt <= date) return false;
@@ -157,9 +195,20 @@ export function loggedBetween(
     if (l.taskId !== taskId) continue;
     if (from !== null && l.date < from) continue;
     if (l.date >= toExclusive) continue;
-    sum += l.minutes;
+    sum += l.minutes + (l.credit ?? 0);
   }
   return sum;
+}
+
+/**
+ * Quanto creditar à tarefa quando a fatia é encerrada faltando `left` minutos.
+ * Vale para o que é feito por vez (essa vez está cumprida). Onde a meta é o
+ * próprio tempo (contínuas e prazos divididos por dia), o que não foi feito
+ * continua faltando.
+ */
+export function closingCredit(task: Task, left: number): number {
+  if (task.kind === 'ongoing' || (task.kind === 'deadline' && !task.blockMinutes)) return 0;
+  return left;
 }
 
 export function buildPlan({ date, available, tasks, logs, weekStartsOn = 1, skipped }: PlanInput): Plan {
