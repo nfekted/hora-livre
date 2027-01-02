@@ -67,6 +67,7 @@ export function TimerBar({ data }: { data: AppData }) {
       <section className="raised timer-bar is-stopped" style={style} aria-label="Cronômetro">
         <span className="dot" />
         <div className="grow">
+          {group && <p className="activity-label">{group.name}</p>}
           <p className="timer-title">{task.title}</p>
           <p className="muted small-text">
             Mediu <strong className="timer-measured num">{formatDuration(minutes)}</strong>
@@ -125,6 +126,7 @@ export function TimerBar({ data }: { data: AppData }) {
     <section className="raised timer-bar" style={style} aria-label="Cronômetro">
       <span className={`dot ${running ? 'is-live' : ''}`} />
       <div className="grow">
+        {group && <p className="activity-label">{group.name}</p>}
         <p className="timer-title">{task.title}</p>
         <p className="muted small-text">
           {running ? 'Cronômetro ligado' : 'Pausado'}

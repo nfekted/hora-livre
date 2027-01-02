@@ -762,8 +762,17 @@ legend {
   transition: box-shadow 200ms var(--ease), border-color 200ms var(--ease);
 }
 
+/* Contorno na cor da atividade; mais fraco quando a fatia já foi feita. */
+.slice.raised {
+  border-color: color-mix(in srgb, var(--cat, var(--cyan)) 60%, transparent);
+}
+
+.slice.pressed {
+  border-color: color-mix(in srgb, var(--cat, var(--cyan)) 30%, transparent);
+}
+
 .slice.raised:hover {
-  border-color: color-mix(in srgb, var(--cat, var(--cyan)) 70%, transparent);
+  border-color: var(--cat, var(--cyan));
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35), 0 0 18px color-mix(in srgb, var(--cat, var(--cyan)) 25%, transparent);
 }
 
@@ -781,6 +790,15 @@ legend {
 
 .slice-main .dot {
   margin-top: 0.45rem;
+}
+
+/* Nome da atividade acima do nome da tarefa */
+.activity-label {
+  color: var(--cat, var(--muted));
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .slice-meta {

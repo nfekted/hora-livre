@@ -245,6 +245,7 @@ export function Today({ data, onOpenActivities }: Props) {
               <div key={task.id} className="raised slim-card" style={group ? catStyle(group.color) : undefined}>
                 <span className="dot" />
                 <div className="grow">
+                  {group && <p className="activity-label">{group.name}</p>}
                   <p>{task.title}</p>
                   <p className="muted small-text">{explainSkip(task, date, data.settings.weekStartsOn)}</p>
                 </div>
@@ -271,7 +272,10 @@ export function Today({ data, onOpenActivities }: Props) {
             return (
               <div key={id} className="raised slim-card" style={group ? catStyle(group.color) : undefined}>
                 <span className="dot" />
-                <span className="grow">{task.title}</span>
+                <div className="grow">
+                  {group && <p className="activity-label">{group.name}</p>}
+                  <p>{task.title}</p>
+                </div>
                 <span className="num">{formatDuration(minutes)}</span>
                 <button className="icon-btn" onClick={() => undoDay(id, date)} aria-label={`Desfazer registro de ${task.title}`}>
                   <Undo2 size={16} />
@@ -328,9 +332,10 @@ function SliceCard({ slice, task, group, done, spent, expected, logs, date }: Sl
       <div className="slice-main">
         <span className="dot" />
         <div className="grow">
+          <p className="activity-label">{group.name}</p>
           <h3 className="slice-title">{task.title}</h3>
           <p className="slice-meta">
-            {group.name}. {explainSlice(slice, task)}.
+            {explainSlice(slice, task)}.
             {delivery && !finished && (
               <>
                 {' '}
